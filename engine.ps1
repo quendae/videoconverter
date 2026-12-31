@@ -128,19 +128,39 @@ function Test-Quality([string]$Path, $Info, $Enc, [int]$Q) {
     [pscustomobject]@{ Q = $Q; Vmaf = $worst; Mbps = (Get-Item "$Work\sample.mkv").Length * 8 / ($len * $Clips) / 1e6 }
 }
 
-# Szuka najmocniejszej kompresji, która trzyma docelową jakość: 24, potem +-4, potem +-2.
-function Find-Quality([string]$Path, $Info, $Enc, [double]$Target, [scriptblock]$OnTry) {
-    $best = $null; $q = 24
-    foreach ($step in 4, 2, 0) {
-        if ($OnTry) { & $OnTry }
-        $t = Test-Quality $Path $Info $Enc $q
-        if ($t.Vmaf -ge $Target) { $best = $t; $q += $step } else { $q -= $step }
+# Mierzy kilka stopni kompresji i dla każdej docelowej jakości wybiera najmocniejszy, który ją trzyma.
+# Między pomiarami wartości są interpolowane, więc jedna analiza wystarcza na wszystkie opcje.
+function Find-Options([string]$Path, $Info, $Enc, [double[]]$Targets, [scriptblock]$OnTry) {
+    $goal = $Targets | Measure-Object -Minimum -Maximum
+    $pts = @(foreach ($q in 20, 24, 28) { if ($OnTry) { & $OnTry }; Test-Quality $Path $Info $Enc $q })
+    if ($pts[0].Vmaf -lt $goal.Maximum) { if ($OnTry) { & $OnTry }; $pts = @(Test-Quality $Path $Info $Enc 14) + $pts }
+    if ($pts[-1].Vmaf -ge $goal.Minimum) { if ($OnTry) { & $OnTry }; $pts += Test-Quality $Path $Info $Enc 32 }
+    foreach ($target in $Targets) {
+        $pick = $pts[0]
+        for ($n = 1; $n -lt $pts.Count; $n++) {
+            $a = $pts[$n - 1]; $b = $pts[$n]
+            foreach ($q in $a.Q..$b.Q) {
+                $x = ($q - $a.Q) / ($b.Q - $a.Q)
+                $vmaf = $a.Vmaf + $x * ($b.Vmaf - $a.Vmaf)
+                if ($vmaf -ge $target) { $pick = [pscustomobject]@{ Q = $q; Vmaf = $vmaf; Mbps = $a.Mbps * [Math]::Pow($b.Mbps / $a.Mbps, $x) } }
+            }
+        }
+        $size = [Math]::Min([double]$Info.Size, ($pick.Mbps + 0.32) * 1e6 / 8 * $Info.Seconds)
+        [pscustomobject]@{ Target = $target; Q = $pick.Q; Vmaf = $pick.Vmaf; Mbps = $pick.Mbps; Size = $size }
     }
-    # Trudny materiał: nawet 18 nie wystarczyło, więc schodzimy niżej.
-    if (-not $best) { if ($OnTry) { & $OnTry }; $best = Test-Quality $Path $Info $Enc 14 }
-    $best
 }
 
+function Format-Size([double]$b) { if ($b -ge 1e9) { '{0:N1} GB' -f ($b / 1e9) } else { '{0:N0} MB' -f ($b / 1e6) } }
+
+# Wpisuje do wiersza prognozę dla wybranej jakości ($S.Target).
+function Show-Option($r) {
+    $o = $r['Options'] | Where-Object Target -eq $S.Target
+    $pct = 100 * $o.Size / $r['Size']
+    $r['Q'] = $o.Q; $r['Estimate'] = [double]$o.Size; $r['After'] = [double]$pct
+    $r['SizeText'] = '{0} → ok. {1} (−{2:N0}%)' -f (Format-Size $r['Size']), (Format-Size $o.Size), (100 - $pct)
+    $gain = if ($pct -gt 85) { 'Nie warto konwertować' } elseif ($pct -gt 50) { 'Średni zysk' } else { 'Duży zysk' }
+    $r['State_'] = '{0} · jakość {1:N0}/100 (VMAF)' -f $gain, $o.Vmaf
+}
 function Get-OutputPath([string]$Path) {
     Join-Path ([IO.Path]::GetDirectoryName($Path)) ([IO.Path]::GetFileNameWithoutExtension($Path) + ' - HEVC.mp4')
 }

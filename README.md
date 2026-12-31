@@ -6,17 +6,18 @@ Małe okno dla Windows, które zmniejsza duże filmy (np. eksporty z DaVinci Res
 
 1. Pobierz repozytorium (Code → Download ZIP), rozpakuj i uruchom `VideoConverter.cmd`.
 2. Dodaj filmy przyciskiem albo przeciągnij je (lub cały folder) na okno.
-3. Poczekaj na skan i kliknij **Konwertuj**.
+3. Poczekaj na analizę. Dopiero po niej pojawią się opcje konwersji: trzy poziomy jakości z prognozą rozmiaru.
+4. Wybierz jakość i kliknij **Konwertuj**.
 
 Najlepiej trzymaj program na dysku lokalnym. Z dysku sieciowego Windows przy każdym starcie pyta o zgodę na otwarcie pliku.
 
 Nowy plik `nazwa - HEVC.mp4` powstaje obok oryginału. Oryginał nigdy nie jest zmieniany ani usuwany.
 
-## Co robi skan
+## Co robi analiza
 
 - Pokazuje kodek, rozdzielczość i przepływność. Filmy już mocno skompresowane pomija.
 - Koduje próbki z 5 miejsc filmu i porównuje je z oryginałem miarą VMAF (0-100).
-- Wybiera najmocniejszą kompresję, przy której **najgorsza** próbka trzyma wybraną jakość: Najlepsza 98, Zalecana 96, Mniejszy plik 93.
+- Dla każdego poziomu jakości wybiera najmocniejszą kompresję, przy której **najgorsza** próbka trzyma ten poziom: Najlepsza 98, Zalecana 96, Mniejszy plik 93.
 - Pokazuje prognozę rozmiaru. To szacunek z 5 sekund filmu, więc wynik może się różnić.
 
 ## Sprzęt

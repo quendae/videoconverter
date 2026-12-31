@@ -21,6 +21,11 @@ try {
     $good = Test-Quality $src $i $enc[0] 18; $bad = Test-Quality $src $i $enc[0] 40
     Assert ($good.Vmaf -gt $bad.Vmaf -and $good.Mbps -gt $bad.Mbps) ('VMAF rozroznia jakosc: {0:N1} > {1:N1}' -f $good.Vmaf, $bad.Vmaf)
 
+    $opt = @(Find-Options $src $i $enc[0] 98, 96, 93)
+    Assert ($opt.Count -eq 3 -and $opt[0].Q -le $opt[1].Q -and $opt[1].Q -le $opt[2].Q -and $opt[0].Size -ge $opt[2].Size) "opcje jakosci: Q $($opt.Q -join ', ')"
+    $real = Test-Quality $src $i $enc[0] $opt[1].Q
+    Assert ([Math]::Abs($real.Vmaf - $opt[1].Vmaf) -lt 1.5) ('prognoza zgodna z pomiarem: {0:N1} i {1:N1}' -f $opt[1].Vmaf, $real.Vmaf)
+
     $script:seen = @()
     $new = Convert-Video $src $i $enc[0] 28 { param($f) $script:seen += $f }
     Assert ($new.Codec -eq 'hevc' -and $new.Audio[0] -eq 'aac' -and $new.Size -lt $i.Size) 'wynik to mniejszy HEVC z dzwiekiem'
