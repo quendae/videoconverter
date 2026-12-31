@@ -32,7 +32,7 @@ $S = [hashtable]::Synchronized(@{
 
 [xml]$xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Video Converter" Width="1120" Height="720" MinWidth="940" MinHeight="600" FontSize="14" Background="#F3F5F9" Foreground="#191919"
+        Title="Qnd Video Converter" Width="1120" Height="720" MinWidth="940" MinHeight="600" FontSize="14" Background="#F3F5F9" Foreground="#191919"
         AllowDrop="True" WindowStartupLocation="CenterScreen" UseLayoutRounding="True">
   <Window.Resources>
     <!-- Pasek w jednym odcieniu: jasny tor, ciemniejsze wypełnienie. Tag="live" dodaje przesuwający się połysk podczas pracy. -->
@@ -489,7 +489,7 @@ $timer.Add_Tick({ Update-View })
 $timer.Start()
 
 $win.Add_Closing({
-        if ($S.Convert -and [Windows.MessageBox]::Show($win, 'Trwa konwersja. Przerwać i zamknąć?', 'Video Converter', 'YesNo', 'Warning') -ne 'Yes') { $_.Cancel = $true; return }
+        if ($S.Convert -and [Windows.MessageBox]::Show($win, 'Trwa konwersja. Przerwać i zamknąć?', 'Qnd Video Converter', 'YesNo', 'Warning') -ne 'Yes') { $_.Cancel = $true; return }
         $S.Quit = $true; Stop-Work
     })
 

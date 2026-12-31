@@ -10,7 +10,8 @@ using Microsoft.Win32;
 
 static class Setup
 {
-    const string Name = "Video Converter";
+    const string Name = "Qnd Video Converter";
+    const string OldName = "Video Converter"; // nazwa do wersji 1.1.0; katalogi i klucz rejestru zostają, żeby aktualizacja działała
     const string Key = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\VideoConverter";
     static readonly string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     static readonly string Dir = Path.Combine(Local, @"Programs\VideoConverter");
@@ -20,6 +21,7 @@ static class Setup
     static readonly string Run = "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File \"" + Path.Combine(Dir, "VideoConverter.ps1") + "\"";
     static readonly string[] Links = new[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.DesktopDirectory }
         .Select(f => Path.Combine(Environment.GetFolderPath(f), Name + ".lnk")).ToArray();
+    static readonly string[] OldLinks = Links.Select(p => Path.Combine(Path.GetDirectoryName(p), OldName + ".lnk")).ToArray();
     static bool quiet;
 
     [STAThread]
@@ -29,26 +31,26 @@ static class Setup
         quiet = args.Contains("/quiet");
         try
         {
-            if (Process.GetProcessesByName("powershell").Any(p => p.MainWindowTitle == Name))
-                throw new Exception("Program Video Converter jest otwarty. Zamknij go i spróbuj ponownie.");
+            if (Process.GetProcessesByName("powershell").Any(p => p.MainWindowTitle == Name || p.MainWindowTitle == OldName))
+                throw new Exception("Program Qnd Video Converter jest otwarty. Zamknij go i spróbuj ponownie.");
             if (args.Contains("/uninstall")) Uninstall(); else Install();
             return 0;
         }
         catch (Exception e)
         {
-            if (!quiet) MessageBox.Show(e.Message, "Instalator Video Converter", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (!quiet) MessageBox.Show(e.Message, "Instalator Qnd Video Converter", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }
 
     static bool Ask(string text)
     {
-        return quiet || MessageBox.Show(text, "Instalator Video Converter", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+        return quiet || MessageBox.Show(text, "Instalator Qnd Video Converter", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
     }
 
     static void Install()
     {
-        if (!Ask("Zainstalować Video Converter " + Application.ProductVersion + "?\n\nPowstanie skrót na pulpicie i w menu Start. Przy pierwszym uruchomieniu program pobierze ffmpeg.")) return;
+        if (!Ask("Zainstalować Qnd Video Converter " + Application.ProductVersion + "?\n\nPowstanie skrót na pulpicie i w menu Start. Przy pierwszym uruchomieniu program pobierze ffmpeg.")) return;
         Directory.CreateDirectory(Dir);
         Assembly me = Assembly.GetExecutingAssembly();
         foreach (string name in me.GetManifestResourceNames())
@@ -57,6 +59,7 @@ static class Setup
                 from.CopyTo(to);
         if (!string.Equals(me.Location, Exe, StringComparison.OrdinalIgnoreCase)) File.Copy(me.Location, Exe, true);
 
+        foreach (string path in OldLinks) File.Delete(path);
         dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
         foreach (string path in Links)
         {
@@ -82,18 +85,18 @@ static class Setup
             k.SetValue("NoModify", 1);
             k.SetValue("NoRepair", 1);
         }
-        if (!quiet && Ask("Gotowe. Uruchomić Video Converter teraz?"))
+        if (!quiet && Ask("Gotowe. Uruchomić Qnd Video Converter teraz?"))
             Process.Start(new ProcessStartInfo(PowerShell, Run) { WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = Dir });
     }
 
     static void Uninstall()
     {
-        if (!Ask("Odinstalować Video Converter?\n\nTwoje filmy zostaną na swoim miejscu. Usunięty zostanie program i pobrany przez niego ffmpeg.")) return;
+        if (!Ask("Odinstalować Qnd Video Converter?\n\nTwoje filmy zostaną na swoim miejscu. Usunięty zostanie program i pobrany przez niego ffmpeg.")) return;
         if (Directory.Exists(Data)) Directory.Delete(Data, true);
-        foreach (string path in Links) File.Delete(path);
+        foreach (string path in Links.Concat(OldLinks)) File.Delete(path);
         foreach (string name in Assembly.GetExecutingAssembly().GetManifestResourceNames()) File.Delete(Path.Combine(Dir, name));
         Registry.CurrentUser.DeleteSubKeyTree(Key, false);
-        if (!quiet) MessageBox.Show("Video Converter został odinstalowany.", "Instalator Video Converter", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        if (!quiet) MessageBox.Show("Qnd Video Converter został odinstalowany.", "Instalator Qnd Video Converter", MessageBoxButtons.OK, MessageBoxIcon.Information);
         // Działający plik nie usunie sam siebie, więc robi to chwilę później cmd. Folder znika tylko, gdy jest pusty.
         Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 3 127.0.0.1 >nul & del \"" + Exe + "\" & rd \"" + Dir + "\"")
         { WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = Path.GetTempPath() });

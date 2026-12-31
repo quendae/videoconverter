@@ -1,20 +1,20 @@
-# Video Converter
+# Qnd Video Converter
 
 Małe okno dla Windows, które zmniejsza duże filmy (np. eksporty z DaVinci Resolve) bez widocznej utraty jakości. Wynik to HEVC 10-bit w MP4, który odtwarza Jellyfin i przyjmuje YouTube.
 
 ## Instalacja
 
-Pobierz [VideoConverter-Setup.exe](https://github.com/quendae/videoconverter/releases/latest/download/VideoConverter-Setup.exe) i uruchom go. Program instaluje się tylko dla Ciebie, bez uprawnień administratora, i dodaje skrót na pulpicie i w menu Start.
+Pobierz [QndVideoConverter-Setup.exe](https://github.com/quendae/videoconverter/releases/latest/download/QndVideoConverter-Setup.exe) i uruchom go. Program instaluje się tylko dla Ciebie, bez uprawnień administratora, i dodaje skrót na pulpicie i w menu Start.
 
 - Instalator nie ma płatnego podpisu cyfrowego, więc Windows może pokazać „System Windows ochronił ten komputer”. Wybierz **Więcej informacji → Uruchom mimo to**.
 - Aktualizacja: uruchom nowszy instalator.
-- Odinstalowanie: Ustawienia → Aplikacje → Video Converter. Usuwa program i pobrany ffmpeg, filmy zostają.
+- Odinstalowanie: Ustawienia → Aplikacje → Qnd Video Converter. Usuwa program i pobrany ffmpeg, filmy zostają.
 
 Bez instalacji: Code → Download ZIP, rozpakuj i uruchom `VideoConverter.cmd`.
 
 ## Użycie
 
-1. Otwórz Video Converter.
+1. Otwórz Qnd Video Converter.
 2. Dodaj filmy przyciskiem albo przeciągnij je (lub cały folder) na okno.
 3. Poczekaj na analizę. Dopiero po niej pojawią się opcje konwersji: trzy poziomy jakości z prognozą rozmiaru.
 4. Wybierz jakość i kliknij **Konwertuj**.
