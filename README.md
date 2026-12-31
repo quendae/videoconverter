@@ -19,7 +19,7 @@ Bez instalacji: Code → Download ZIP, rozpakuj i uruchom `VideoConverter.cmd`.
 3. Poczekaj na analizę. Dopiero po niej pojawią się opcje konwersji: trzy poziomy jakości z prognozą rozmiaru.
 4. Wybierz jakość i kliknij **Konwertuj**.
 
-Najlepiej trzymaj program na dysku lokalnym. Z dysku sieciowego Windows przy każdym starcie pyta o zgodę na otwarcie pliku.
+Program i instalator uruchamiaj z dysku lokalnego. Dysk sieciowy może odmówić uruchamiania programów („Odmowa dostępu”). Same filmy mogą leżeć na dysku sieciowym.
 
 Nowy plik `nazwa - HEVC.mp4` powstaje obok oryginału. Oryginał nigdy nie jest zmieniany ani usuwany.
 
