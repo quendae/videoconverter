@@ -1,0 +1,36 @@
+# Video Converter
+
+Małe okno dla Windows, które zmniejsza duże filmy (np. eksporty z DaVinci Resolve) bez widocznej utraty jakości. Wynik to HEVC 10-bit w MP4, który odtwarza Jellyfin i przyjmuje YouTube.
+
+## Użycie
+
+1. Pobierz repozytorium (Code → Download ZIP), rozpakuj i uruchom `VideoConverter.cmd`.
+2. Dodaj filmy przyciskiem albo przeciągnij je (lub cały folder) na okno.
+3. Poczekaj na skan i kliknij **Konwertuj**.
+
+Najlepiej trzymaj program na dysku lokalnym. Z dysku sieciowego Windows przy każdym starcie pyta o zgodę na otwarcie pliku.
+
+Nowy plik `nazwa - HEVC.mp4` powstaje obok oryginału. Oryginał nigdy nie jest zmieniany ani usuwany.
+
+## Co robi skan
+
+- Pokazuje kodek, rozdzielczość i przepływność. Filmy już mocno skompresowane pomija.
+- Koduje próbki z 5 miejsc filmu i porównuje je z oryginałem miarą VMAF (0-100).
+- Wybiera najmocniejszą kompresję, przy której **najgorsza** próbka trzyma wybraną jakość: Najlepsza 98, Zalecana 96, Mniejszy plik 93.
+- Pokazuje prognozę rozmiaru. To szacunek z 5 sekund filmu, więc wynik może się różnić.
+
+## Sprzęt
+
+Program sam sprawdza, co działa: NVIDIA (NVENC), AMD (AMF), Intel (Quick Sync), a na końcu procesor (x265).
+
+Dlaczego nie AV1: Radeon RX 6000 i zintegrowana grafika Intel do 10. generacji nie kodują AV1, a taki Intel nie dekoduje go też sprzętowo, więc serwer Jellyfin musiałby liczyć to procesorem.
+
+## ffmpeg
+
+Przy każdym starcie program sprawdza najnowsze wydanie [GyanD/codexffmpeg](https://github.com/GyanD/codexffmpeg/releases), w razie potrzeby pobiera je do `%LOCALAPPDATA%\VideoConverter` i weryfikuje sumę SHA-256. Bez internetu używa ostatnio pobranej wersji.
+
+## Test
+
+```powershell
+powershell -ExecutionPolicy Bypass -File test.ps1
+```
