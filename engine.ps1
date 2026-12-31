@@ -171,14 +171,23 @@ function Find-Options([string]$Path, $Info, $Enc, [double[]]$Targets, [scriptblo
 
 function Format-Size([double]$b) { if ($b -ge 1e9) { '{0:N1} GB' -f ($b / 1e9) } else { '{0:N0} MB' -f ($b / 1e6) } }
 
+# Łuki wykresu kołowego dla udziału 0-1: Arc od góry w prawo, Rest dopełnia koło z małą przerwą.
+# Jednostką jest grubość linii: koło 52 px z linią 7 px ma obwód 20,2.
+function Get-Ring([double]$Share, [switch]$Single) {
+    $full = 20.2; $gap = 0.3; $arc = $full * [Math]::Max(0.0, [Math]::Min(1.0, $Share))
+    if ($Single) { return @{ Arc = "$(Get-Num $arc) 100"; Rest = '0 100' } }
+    @{ Arc = "$(Get-Num ([Math]::Max(0.0, $arc - $gap))) 100"; Rest = "$(Get-Num ([Math]::Max(0.0, $full - $arc - $gap))) 100" }
+}
+
 # Wpisuje do wiersza prognozę dla wybranej jakości ($S.Target).
 function Show-Option($r) {
     $o = $r['Options'] | Where-Object Target -eq $S.Target
     $pct = 100 * $o.Size / $r['Size']
     $r['Q'] = $o.Q; $r['Estimate'] = [double]$o.Size; $r['After'] = [double]$pct
-    $r['SizeText'] = '{0} → ok. {1} (−{2:N0}%)' -f (Format-Size $r['Size']), (Format-Size $o.Size), (100 - $pct)
-    $gain = if ($pct -gt 85) { 'Nie warto konwertować' } elseif ($pct -gt 50) { 'Średni zysk' } else { 'Duży zysk' }
-    $r['State_'] = '{0} · VMAF {1:N0} ze 100' -f $gain, $o.Vmaf
+    $r['SizeNew'] = "  →  ok. $(Format-Size $o.Size)"; $r['Saved'] = '−{0:N0}%' -f (100 - $pct); $r['SizeRing'] = Get-Ring (1 - $pct / 100)
+    $r['Gain'] = if ($pct -gt 85) { 'Nie warto konwertować' } elseif ($pct -gt 50) { 'Średni zysk' } else { 'Duży zysk' }
+    $r['Vmaf'] = '{0:N0}' -f $o.Vmaf; $r['VmafRing'] = Get-Ring ($o.Vmaf / 100) -Single
+    $r['State_'] = "Jakość: VMAF $($r['Vmaf']) ze 100"
 }
 function Get-OutputPath([string]$Path) {
     Join-Path ([IO.Path]::GetDirectoryName($Path)) ([IO.Path]::GetFileNameWithoutExtension($Path) + ' - HEVC.mp4')

@@ -15,7 +15,8 @@ namespace VC {
       set { d[k] = value; var h = PropertyChanged; if (h != null) h(this, new PropertyChangedEventArgs("Item[]")); }
     }
   }
-  public static class Native { [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f); }
+  public static class Native { [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id); }
 }
 '@
 
@@ -31,11 +32,119 @@ $S = [hashtable]::Synchronized(@{
 
 [xml]$xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Video Converter" Width="1120" Height="680" MinWidth="900" MinHeight="520" FontSize="14" Background="#F6F7F9"
-        AllowDrop="True" WindowStartupLocation="CenterScreen">
-  <DockPanel Margin="16">
+        Title="Video Converter" Width="1120" Height="720" MinWidth="940" MinHeight="600" FontSize="14" Background="#F3F5F9" Foreground="#191919"
+        AllowDrop="True" WindowStartupLocation="CenterScreen" UseLayoutRounding="True">
+  <Window.Resources>
+    <!-- Pasek w jednym odcieniu: jasny tor, ciemniejsze wypełnienie. Tag="live" dodaje przesuwający się połysk podczas pracy. -->
+    <Style TargetType="ProgressBar">
+      <Setter Property="Height" Value="10"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ProgressBar">
+          <Grid>
+            <Border Name="PART_Track" Background="#DCE8F8" CornerRadius="5"/>
+            <Grid Name="PART_Indicator" HorizontalAlignment="Left">
+              <Border Name="Fill" CornerRadius="5">
+                <Border.Background><LinearGradientBrush EndPoint="1,0"><GradientStop Color="#1F6FD0"/><GradientStop Color="#4A9BF0" Offset="1"/></LinearGradientBrush></Border.Background>
+              </Border>
+              <Border Name="Gloss" CornerRadius="5" Visibility="Collapsed">
+                <Border.Background><LinearGradientBrush EndPoint="1,0">
+                  <LinearGradientBrush.RelativeTransform><TranslateTransform X="-1"/></LinearGradientBrush.RelativeTransform>
+                  <GradientStop Color="#00FFFFFF" Offset="0.2"/><GradientStop Color="#90FFFFFF" Offset="0.5"/><GradientStop Color="#00FFFFFF" Offset="0.8"/>
+                </LinearGradientBrush></Border.Background>
+              </Border>
+              <Border Name="Runner" CornerRadius="5" Visibility="Collapsed">
+                <Border.Background><LinearGradientBrush EndPoint="1,0">
+                  <LinearGradientBrush.RelativeTransform><TranslateTransform X="-1"/></LinearGradientBrush.RelativeTransform>
+                  <GradientStop Color="#001F6FD0" Offset="0.25"/><GradientStop Color="#FF1F6FD0" Offset="0.5"/><GradientStop Color="#001F6FD0" Offset="0.75"/>
+                </LinearGradientBrush></Border.Background>
+              </Border>
+            </Grid>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Tag" Value="live"><Setter TargetName="Gloss" Property="Visibility" Value="Visible"/></Trigger>
+            <Trigger Property="IsIndeterminate" Value="True">
+              <Setter TargetName="Fill" Property="Visibility" Value="Collapsed"/>
+              <Setter TargetName="Gloss" Property="Visibility" Value="Collapsed"/>
+              <Setter TargetName="Runner" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions><Condition Property="Tag" Value="live"/><Condition Property="IsVisible" Value="True"/></MultiTrigger.Conditions>
+              <MultiTrigger.EnterActions><BeginStoryboard Name="Run"><Storyboard Timeline.DesiredFrameRate="30" RepeatBehavior="Forever">
+                <DoubleAnimation Storyboard.TargetName="Gloss" Storyboard.TargetProperty="(Border.Background).(Brush.RelativeTransform).(TranslateTransform.X)" From="-1" To="1" Duration="0:0:1.8"/>
+                <DoubleAnimation Storyboard.TargetName="Runner" Storyboard.TargetProperty="(Border.Background).(Brush.RelativeTransform).(TranslateTransform.X)" From="-1" To="1" Duration="0:0:1.8"/>
+              </Storyboard></BeginStoryboard></MultiTrigger.EnterActions>
+              <MultiTrigger.ExitActions><StopStoryboard BeginStoryboardName="Run"/></MultiTrigger.ExitActions>
+            </MultiTrigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+
+    <Style TargetType="Button">
+      <Setter Property="Background" Value="White"/><Setter Property="Foreground" Value="#1B5FB4"/><Setter Property="BorderBrush" Value="#C4D3E6"/>
+      <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="16,7"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border Name="B" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Opacity" Value="0.88"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="B" Property="Opacity" Value="0.75"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Opacity" Value="0.45"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="#1F6FD0"/><Setter Property="BorderBrush" Value="#1F6FD0"/><Setter Property="Foreground" Value="White"/>
+    </Style>
+
+    <Style TargetType="RadioButton">
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Border Name="B" Background="White" BorderBrush="#D9E0EA" BorderThickness="2" CornerRadius="10" Padding="14,10"><ContentPresenter/></Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="#9DBFE8"/></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="#1F6FD0"/><Setter TargetName="B" Property="Background" Value="#EDF4FD"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Opacity" Value="0.6"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+
+    <!-- Wykres kołowy: Tag to łuki z Get-Ring, Foreground to kolor pierwszego łuku, Content to napis w środku. -->
+    <Style x:Key="Ring" TargetType="ContentControl">
+      <Setter Property="Foreground" Value="#12A84B"/><Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ContentControl">
+          <Viewbox><Grid Width="52" Height="52">
+            <Ellipse Stroke="#E8ECF2" StrokeThickness="7"/>
+            <Ellipse Stroke="#FBB315" StrokeThickness="7" RenderTransformOrigin="0.5,0.5"
+                     StrokeDashArray="{Binding Tag[Rest], RelativeSource={RelativeSource TemplatedParent}, FallbackValue='0 100', TargetNullValue='0 100'}">
+              <Ellipse.RenderTransform><TransformGroup><RotateTransform Angle="-90"/><ScaleTransform ScaleX="-1"/><RotateTransform Angle="-5.35"/></TransformGroup></Ellipse.RenderTransform>
+            </Ellipse>
+            <Ellipse Stroke="{TemplateBinding Foreground}" StrokeThickness="7" RenderTransformOrigin="0.5,0.5"
+                     StrokeDashArray="{Binding Tag[Arc], RelativeSource={RelativeSource TemplatedParent}, FallbackValue='0 100', TargetNullValue='0 100'}">
+              <Ellipse.RenderTransform><RotateTransform Angle="-90"/></Ellipse.RenderTransform>
+            </Ellipse>
+            <TextBlock Text="{TemplateBinding Content}" FontSize="12" FontWeight="SemiBold" Foreground="#191919" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Grid></Viewbox>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#E1E6EE"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="10"/><Setter Property="Padding" Value="16,12"/>
+    </Style>
+    <Style x:Key="Muted" TargetType="TextBlock"><Setter Property="Foreground" Value="#5B6472"/><Setter Property="FontSize" Value="12"/></Style>
+    <Style x:Key="Big" TargetType="TextBlock"><Setter Property="FontSize" Value="24"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+  </Window.Resources>
+
+  <DockPanel Margin="18">
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12" Height="36">
-      <Button Name="More" Content="Dodaj kolejne filmy" Padding="14,6" DockPanel.Dock="Right" Visibility="Collapsed"/>
+      <Button Name="More" Content="Dodaj kolejne filmy" DockPanel.Dock="Right" Visibility="Collapsed"/>
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
         <TextBlock Name="Step1" Text="1. Dodaj filmy" FontSize="16"/>
         <TextBlock Text="  ›  " FontSize="16" Foreground="#5B6472"/>
@@ -44,82 +153,125 @@ $S = [hashtable]::Synchronized(@{
         <TextBlock Name="Step3" Text="3. Konwersja" FontSize="16"/>
       </StackPanel>
     </DockPanel>
-    <TextBlock Name="Status" DockPanel.Dock="Bottom" Foreground="#5B6472" Margin="0,10,0,0" TextWrapping="Wrap"/>
+    <TextBlock Name="Status" DockPanel.Dock="Bottom" Style="{StaticResource Muted}" Margin="2,10,0,0" TextWrapping="Wrap"/>
 
-    <StackPanel Name="Waiting" DockPanel.Dock="Bottom" Margin="0,14,0,0" Visibility="Collapsed">
+    <Border Name="Waiting" DockPanel.Dock="Bottom" Margin="0,8,0,0" Visibility="Collapsed" Style="{StaticResource Card}">
+      <StackPanel>
+        <DockPanel>
+          <TextBlock Name="WaitingPercent" DockPanel.Dock="Right" Style="{StaticResource Big}"/>
+          <TextBlock Name="WaitingText" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        </DockPanel>
+        <ProgressBar Name="WaitingBar" Tag="live" Margin="0,8" AutomationProperties.Name="Postęp analizy"/>
+        <TextBlock Text="Opcje konwersji pojawią się po zakończeniu analizy." Style="{StaticResource Muted}"/>
+      </StackPanel>
+    </Border>
+
+    <StackPanel Name="Options" DockPanel.Dock="Bottom" Margin="0,8,0,0" Visibility="Collapsed">
+      <Border Style="{StaticResource Card}" Margin="0,0,0,10">
+        <DockPanel>
+          <ContentControl Name="TotalRing" DockPanel.Dock="Left" Style="{StaticResource Ring}" Width="92" Height="92" Margin="0,0,28,0" AutomationProperties.Name="Udział zwolnionego miejsca"/>
+          <UniformGrid Columns="3" VerticalAlignment="Center">
+            <StackPanel><TextBlock Text="Teraz" Style="{StaticResource Muted}"/><TextBlock Name="TotalNow" Style="{StaticResource Big}"/></StackPanel>
+            <StackPanel>
+              <StackPanel Orientation="Horizontal"><Ellipse Width="10" Height="10" Fill="#FBB315" Margin="0,0,6,0"/><TextBlock Text="Po konwersji" Style="{StaticResource Muted}"/></StackPanel>
+              <TextBlock Name="TotalThen" Style="{StaticResource Big}"/>
+            </StackPanel>
+            <StackPanel>
+              <StackPanel Orientation="Horizontal"><Ellipse Width="10" Height="10" Fill="#12A84B" Margin="0,0,6,0"/><TextBlock Text="Mniej o" Style="{StaticResource Muted}"/></StackPanel>
+              <TextBlock Name="TotalSaved" Style="{StaticResource Big}"/>
+            </StackPanel>
+          </UniformGrid>
+        </DockPanel>
+      </Border>
       <DockPanel>
-        <TextBlock Name="WaitingPercent" DockPanel.Dock="Right" FontSize="20" FontWeight="SemiBold" Foreground="#1F57C3"/>
-        <TextBlock Name="WaitingText" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Bottom"/>
+        <StackPanel DockPanel.Dock="Right" VerticalAlignment="Bottom" Width="230" Margin="12,0,0,0">
+          <Label Content="_Koduje:" Target="{Binding ElementName=Encoder}" Padding="0,0,0,4" FontSize="12" Foreground="#5B6472"/>
+          <ComboBox Name="Encoder" Height="30" VerticalContentAlignment="Center" ToolTip="Zmiana powtórzy analizę"/>
+          <Button Name="Go" Content="Konwertuj" Height="42" Margin="0,8,0,0" FontSize="15" Style="{StaticResource Primary}"/>
+        </StackPanel>
+        <UniformGrid Name="Qualities" Columns="3">
+          <RadioButton Name="Q98" GroupName="q" Tag="98" Margin="0,0,8,0" AutomationProperties.Name="Najlepsza">
+            <StackPanel><TextBlock Text="Najlepsza" FontWeight="SemiBold"/><TextBlock Name="Size98" FontSize="20" FontWeight="SemiBold" Margin="0,2"/><TextBlock Name="Note98" Style="{StaticResource Muted}"/></StackPanel>
+          </RadioButton>
+          <RadioButton Name="Q96" GroupName="q" Tag="96" Margin="0,0,8,0" IsChecked="True" AutomationProperties.Name="Zalecana">
+            <StackPanel><TextBlock Text="Zalecana" FontWeight="SemiBold"/><TextBlock Name="Size96" FontSize="20" FontWeight="SemiBold" Margin="0,2"/><TextBlock Name="Note96" Style="{StaticResource Muted}"/></StackPanel>
+          </RadioButton>
+          <RadioButton Name="Q93" GroupName="q" Tag="93" AutomationProperties.Name="Mniejszy plik">
+            <StackPanel><TextBlock Text="Mniejszy plik" FontWeight="SemiBold"/><TextBlock Name="Size93" FontSize="20" FontWeight="SemiBold" Margin="0,2"/><TextBlock Name="Note93" Style="{StaticResource Muted}"/></StackPanel>
+          </RadioButton>
+        </UniformGrid>
       </DockPanel>
-      <ProgressBar Name="WaitingBar" Height="16" Margin="0,8,0,6" Foreground="#2F6FDE" Background="#D5DAE1" BorderThickness="0" AutomationProperties.Name="Postęp analizy"/>
-      <TextBlock Text="Opcje konwersji pojawią się po zakończeniu analizy." Foreground="#5B6472" Margin="0,2,0,0"/>
     </StackPanel>
 
-    <DockPanel Name="Options" DockPanel.Dock="Bottom" Margin="0,14,0,0" Visibility="Collapsed">
-      <StackPanel DockPanel.Dock="Right" VerticalAlignment="Bottom" Width="230" Margin="16,0,0,0">
-        <Label Content="_Koduje:" Target="{Binding ElementName=Encoder}" Padding="0,0,0,4"/>
-        <ComboBox Name="Encoder" Height="30" VerticalContentAlignment="Center" ToolTip="Zmiana powtórzy analizę"/>
-        <Button Name="Go" Content="Konwertuj" Height="44" Margin="0,10,0,0" FontWeight="SemiBold"/>
-      </StackPanel>
-      <StackPanel>
-        <UniformGrid Name="Qualities" Columns="3">
-          <RadioButton Name="Q98" GroupName="q" Tag="98" Margin="0,0,8,0" VerticalContentAlignment="Top"/>
-          <RadioButton Name="Q96" GroupName="q" Tag="96" Margin="0,0,8,0" IsChecked="True"/>
-          <RadioButton Name="Q93" GroupName="q" Tag="93"/>
-        </UniformGrid>
-        <ProgressBar Name="TotalBar" Height="10" Margin="0,14,0,6" Foreground="#2E9E5B" Background="#D5DAE1" BorderThickness="0"/>
-        <TextBlock Name="Total" FontWeight="SemiBold"/>
-      </StackPanel>
-    </DockPanel>
-
     <Grid>
-      <Border Name="Drop" BorderBrush="#A9B3C1" BorderThickness="2" CornerRadius="8" Background="White">
+      <Border Name="Drop" BorderBrush="#A9BEDA" BorderThickness="2" CornerRadius="12" Background="White">
         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
           <TextBlock Text="Przeciągnij tu filmy lub cały folder" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center"/>
           <TextBlock Text="Pliki zostają na Twoim dysku, a oryginały nie są zmieniane." Foreground="#5B6472" Margin="0,6,0,18" HorizontalAlignment="Center"/>
-          <Button Name="Add" Content="Wybierz filmy" Padding="28,10" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+          <Button Name="Add" Content="Wybierz filmy" Padding="28,10" HorizontalAlignment="Center" Style="{StaticResource Primary}"/>
         </StackPanel>
       </Border>
-      <ListView Name="List" BorderBrush="#D5DAE1" Visibility="Collapsed">
-        <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style></ListView.ItemContainerStyle>
-        <ListView.View>
-          <GridView>
-            <GridViewColumn Width="36"><GridViewColumn.CellTemplate><DataTemplate>
-              <CheckBox IsChecked="{Binding [Selected], Mode=TwoWay}" IsEnabled="{Binding [CanSelect]}" AutomationProperties.Name="{Binding [Name]}"/>
-            </DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-            <GridViewColumn Header="Film" Width="330"><GridViewColumn.CellTemplate><DataTemplate>
-              <StackPanel Margin="0,6">
+      <ItemsControl Name="List" Visibility="Collapsed" Focusable="False">
+        <ItemsControl.Template><ControlTemplate TargetType="ItemsControl"><ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><ItemsPresenter/></ScrollViewer></ControlTemplate></ItemsControl.Template>
+        <ItemsControl.ItemTemplate><DataTemplate>
+          <Border Style="{StaticResource Card}" Margin="0,0,0,8">
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <CheckBox VerticalAlignment="Center" IsChecked="{Binding [Selected], Mode=TwoWay}" IsEnabled="{Binding [CanSelect]}" AutomationProperties.Name="{Binding [Name]}"/>
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,24,0">
                 <TextBlock Text="{Binding [Name]}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding [Path]}"/>
-                <TextBlock Text="{Binding [Info]}" Foreground="#5B6472" FontSize="12"/>
+                <TextBlock Text="{Binding [Info]}" Style="{StaticResource Muted}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding [Info]}"/>
               </StackPanel>
-            </DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-            <GridViewColumn Header="Rozmiar: teraz (szary) i po konwersji (zielony)" Width="330"><GridViewColumn.CellTemplate><DataTemplate>
-              <StackPanel Margin="0,6">
-                <ProgressBar Value="{Binding [After], Mode=OneWay}" Height="12" Foreground="#2E9E5B" Background="#C3CAD4" BorderThickness="0"/>
-                <TextBlock Text="{Binding [SizeText]}" FontSize="12" Margin="0,3,0,0"/>
-              </StackPanel>
-            </DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-            <GridViewColumn Header="Ocena i postęp" Width="340"><GridViewColumn.CellTemplate><DataTemplate>
-              <StackPanel Margin="0,6">
-                <DockPanel>
-                  <TextBlock Text="{Binding [Clock]}" DockPanel.Dock="Right" Foreground="#5B6472" Margin="8,0,0,0"/>
-                  <TextBlock Text="{Binding [State_]}" TextWrapping="Wrap" ToolTip="{Binding [State_]}"/>
+              <DockPanel Grid.Column="2" Margin="0,0,24,0" ToolTip="Zielony: o tyle mniej. Żółty: tyle zostanie.">
+                <ContentControl DockPanel.Dock="Left" Style="{StaticResource Ring}" Width="60" Height="60" Margin="0,0,14,0" Tag="{Binding [SizeRing]}" Content="{Binding [Saved]}"/>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock><Run Text="{Binding [SizeNow], Mode=OneWay}" Foreground="#5B6472"/><Run Text="{Binding [SizeNew], Mode=OneWay}" FontWeight="SemiBold" FontSize="16"/></TextBlock>
+                  <TextBlock Text="{Binding [Gain]}" Style="{StaticResource Muted}" Margin="0,3,0,0"/>
+                </StackPanel>
+              </DockPanel>
+              <DockPanel Grid.Column="3">
+              <ContentControl DockPanel.Dock="Left" Width="60" Height="60" Margin="0,0,14,0" Tag="{Binding [VmafRing]}" Content="{Binding [Vmaf]}" ToolTip="Jakość VMAF: 100 to obraz identyczny z oryginałem">
+                <ContentControl.Style><Style TargetType="ContentControl" BasedOn="{StaticResource Ring}">
+                  <Setter Property="Foreground" Value="#257DE0"/>
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding [VmafRing]}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                    <DataTrigger Binding="{Binding [State]}" Value="scanning"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                    <DataTrigger Binding="{Binding [State]}" Value="converting"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                  </Style.Triggers>
+                </Style></ContentControl.Style>
+              </ContentControl>
+              <StackPanel VerticalAlignment="Center">
+                <DockPanel MinHeight="24">
+                  <TextBlock Text="{Binding [Clock]}" DockPanel.Dock="Right" Foreground="#5B6472" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                  <TextBlock Text="{Binding [State_]}" TextWrapping="Wrap" ToolTip="{Binding [State_]}" VerticalAlignment="Center"/>
                 </DockPanel>
-                <ProgressBar Value="{Binding [Progress], Mode=OneWay}" IsIndeterminate="{Binding [Busy], Mode=OneWay}" Height="10" Margin="0,4,0,0" BorderThickness="0" Background="#E6E9EE" Foreground="#2F6FDE"/>
+                <ProgressBar Tag="live" Value="{Binding [Progress], Mode=OneWay}" IsIndeterminate="{Binding [Busy], Mode=OneWay}" Margin="0,5,0,0" AutomationProperties.Name="Postęp">
+                  <ProgressBar.Style><Style TargetType="ProgressBar" BasedOn="{StaticResource {x:Type ProgressBar}}">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding [State]}" Value="scanning"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                      <DataTrigger Binding="{Binding [State]}" Value="converting"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                    </Style.Triggers>
+                  </Style></ProgressBar.Style>
+                </ProgressBar>
               </StackPanel>
-            </DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-          </GridView>
-        </ListView.View>
-      </ListView>
+              </DockPanel>
+            </Grid>
+          </Border>
+        </DataTemplate></ItemsControl.ItemTemplate>
+      </ItemsControl>
     </Grid>
   </DockPanel>
 </Window>
 '@
+# Własna ikona na pasku zadań zamiast ikony PowerShella.
+[void][VC.Native]::SetCurrentProcessExplicitAppUserModelID('quendae.VideoConverter')
 $win = [Windows.Markup.XamlReader]::Load((New-Object Xml.XmlNodeReader $xaml))
+$win.Icon = [Windows.Media.Imaging.BitmapFrame]::Create([Uri]"$PSScriptRoot\icon.ico")
 $ui = @{}
 foreach ($n in $xaml.SelectNodes('//*[@Name]').Name) { $ui[$n] = $win.FindName($n) }
 $ui.List.ItemsSource = $S.Rows
-$Labels = @{ 98 = 'Najlepsza'; 96 = 'Zalecana'; 93 = 'Mniejszy plik' }
+
 
 # ---------- wątek roboczy ----------
 $worker = {
@@ -138,7 +290,7 @@ $worker = {
         $r['VideoInfo'] = $i
         $codec = @{ h264 = 'H.264'; hevc = 'H.265/HEVC'; av1 = 'AV1'; prores = 'ProRes'; mpeg2video = 'MPEG-2'; dnxhd = 'DNxHD' }[$i.Codec]
         $r['Info'] = '{0} · {1}×{2} · {3:N0} kl./s · {4:N1} Mb/s' -f $(if ($codec) { $codec } else { $i.Codec }), $i.Width, $i.Height, $i.Fps, $i.Mbps
-        $r['SizeText'] = Format-Size $i.Size
+        $r['SizeNow'] = Format-Size $i.Size
         $r['Size'] = [double]$i.Size
         $r['Estimate'] = [double]$i.Size
     }
@@ -174,7 +326,7 @@ $worker = {
             else { 'Konwertuję...' }
         }
         $r['Estimate'] = [double]$new.Size; $r['After'] = [double](100 * $new.Size / $r['Size'])
-        $r['SizeText'] = '{0} → {1} (−{2:N0}%)' -f (Format-Size $r['Size']), (Format-Size $new.Size), (100 - $r['After'])
+        $r['SizeNew'] = "  →  $(Format-Size $new.Size)"; $r['Saved'] = '−{0:N0}%' -f (100 - $r['After']); $r['SizeRing'] = Get-Ring (1 - $r['After'] / 100)
         $r['State_'] = "Gotowe w $([int]$clock.Elapsed.TotalMinutes) min · oryginał bez zmian"
         $r['Progress'] = [double]100; $r['Selected'] = $false; $r['State'] = 'done'
     }
@@ -282,23 +434,25 @@ function Update-View {
     $ui.Go.IsEnabled = $S.Convert -or $picked.Count
     $known = @($picked | Where-Object { $_['Options'] })
     foreach ($t in $S.Targets) {
-        $line = 'zaznacz film na liście'
+        $size = '–'; $note = 'zaznacz film na liście'
         if ($known.Count) {
             $now = ($known | ForEach-Object { $_['Size'] } | Measure-Object -Sum).Sum
             $then = ($known | ForEach-Object { ($_['Options'] | Where-Object Target -eq $t).Size } | Measure-Object -Sum).Sum
-            $line = 'ok. {0} (−{1:N0}%)' -f (Format-Size $then), (100 - 100 * $then / $now)
+            $size = "ok. $(Format-Size $then)"; $note = 'VMAF min. {0} · −{1:N0}%' -f $t, (100 - 100 * $then / $now)
         }
-        $ui["Q$t"].Content = "$($Labels[$t]) · VMAF min. $t`n$line"
+        $ui["Size$t"].Text = $size; $ui["Note$t"].Text = $note
     }
     # Podsumowanie: zaznaczone i już gotowe w tej sesji.
     $count = @($known) + @($rows | Where-Object { $_['State'] -eq 'done' -and $_['Options'] })
     if ($count.Count) {
         $now = ($count | ForEach-Object { $_['Size'] } | Measure-Object -Sum).Sum
         $then = ($count | ForEach-Object { $_['Estimate'] } | Measure-Object -Sum).Sum
-        $ui.Total.Text = 'Razem: {0} → ok. {1}, mniej o {2}' -f (Format-Size $now), (Format-Size $then), (Format-Size ($now - $then))
-        $ui.TotalBar.Value = 100 * $then / $now
+        $ui.TotalNow.Text = Format-Size $now
+        $ui.TotalThen.Text = "$(if ($known.Count) { 'ok. ' })$(Format-Size $then)"
+        $ui.TotalSaved.Text = Format-Size ($now - $then)
+        $ui.TotalRing.Tag = Get-Ring (1 - $then / $now); $ui.TotalRing.Content = '−{0:N0}%' -f (100 - 100 * $then / $now)
     }
-    else { $ui.Total.Text = 'Nic nie jest zaznaczone do konwersji'; $ui.TotalBar.Value = 0 }
+    else { $ui.TotalNow.Text = $ui.TotalThen.Text = $ui.TotalSaved.Text = '–'; $ui.TotalRing.Tag = $ui.TotalRing.Content = $null }
 }
 
 $pick = {
@@ -324,7 +478,7 @@ $ui.Encoder.Add_SelectionChanged({
         $S.Enc = $new
         foreach ($r in $S.Rows) {
             if ($r['State'] -ne 'ready') { continue }
-            $r['Options'] = $null; $r['State_'] = 'Czeka na analizę'; $r['After'] = [double]0; $r['Selected'] = $false; $r['State'] = 'new'
+            $r['Options'] = $null; $r['State_'] = 'Czeka na analizę'; $r['After'] = [double]0; $r['SizeNew'] = $r['Saved'] = $r['SizeRing'] = $r['VmafRing'] = $r['Gain'] = $null; $r['Selected'] = $false; $r['State'] = 'new'
         }
     })
 $ui.Go.Add_Click({ if ($S.Convert) { $S.Convert = $false; Stop-Work } else { $S.Convert = $true }; Update-View })

@@ -1,0 +1,18 @@
+# Tag v1.2.3 buduje instalator i publikuje go w Releases.
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: ./setup/build.ps1 -Version $env:GITHUB_REF_NAME.TrimStart('v')
+      - shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME dist/VideoConverter-Setup.exe --title "Video Converter $env:GITHUB_REF_NAME" --generate-notes
