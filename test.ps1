@@ -21,7 +21,10 @@ try {
     $good = Test-Quality $src $i $enc[0] 18; $bad = Test-Quality $src $i $enc[0] 40
     Assert ($good.Vmaf -gt $bad.Vmaf -and $good.Mbps -gt $bad.Mbps) ('VMAF rozroznia jakosc: {0:N1} > {1:N1}' -f $good.Vmaf, $bad.Vmaf)
 
-    $opt = @(Find-Options $src $i $enc[0] 98, 96, 93)
+    $script:scan = @()
+    $opt = @(Find-Options $src $i $enc[0] 98, 96, 93 { param($x, $stage) $script:scan += [double]$x })
+    $sorted = @($script:scan | Sort-Object)
+    Assert ($script:scan.Count -gt 12 -and "$sorted" -eq "$($script:scan)" -and $sorted[-1] -le 1) "postep analizy plynny i tylko w przod ($($script:scan.Count) krokow)"
     Assert ($opt.Count -eq 3 -and $opt[0].Q -le $opt[1].Q -and $opt[1].Q -le $opt[2].Q -and $opt[0].Size -ge $opt[2].Size) "opcje jakosci: Q $($opt.Q -join ', ')"
     $real = Test-Quality $src $i $enc[0] $opt[1].Q
     Assert ([Math]::Abs($real.Vmaf - $opt[1].Vmaf) -lt 1.5) ('prognoza zgodna z pomiarem: {0:N1} i {1:N1}' -f $opt[1].Vmaf, $real.Vmaf)

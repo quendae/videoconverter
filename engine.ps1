@@ -109,18 +109,33 @@ function Get-VideoInfo([string]$Path) {
 
 function Get-Num([double]$x) { $x.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture) }
 
+# Uruchamia ffmpeg i zgłasza postęp jako ułamek 0-1 z $Seconds sekund materiału.
+function Invoke-FFmpeg([string]$Arguments, [double]$Seconds, [scriptblock]$OnShare) {
+    [void](Invoke-Tool $FFmpeg "-y -v error -progress pipe:1 $Arguments" {
+            param($line)
+            if ($line -match '^out_time_us=(\d+)') { & $OnShare ([Math]::Min(1.0, [double]$Matches[1] / 1e6 / $Seconds)) }
+        })
+}
+
 # Koduje $Clips krótkich fragmentów i porównuje z oryginałem. Zwraca przepływność i VMAF najgorszego fragmentu.
-function Test-Quality([string]$Path, $Info, $Enc, [int]$Q) {
+# $OnTest dostaje ułamek 0-1 i opis etapu.
+function Test-Quality([string]$Path, $Info, $Enc, [int]$Q, [scriptblock]$OnTest = {}) {
     # 1.0, nie 1: inaczej PowerShell wybiera Min(int, int) i zaokrągla.
     $len = [Math]::Min(1.0, $Info.Seconds / $Clips)
     $in = (0..($Clips - 1) | ForEach-Object { "-ss $(Get-Num ($Info.Seconds * ($_ + 0.5) / $Clips - $len / 2)) -t $(Get-Num $len) -i `"$Path`"" }) -join ' '
     $src = -join (0..($Clips - 1) | ForEach-Object { "[$_`:V:0]" })
     $ref = -join (1..$Clips | ForEach-Object { "[$_`:V:0]" })
     $model = if ($Info.Height -gt 1440) { 'vmaf_4k_v0.6.1' } else { 'vmaf_v0.6.1' }
-    [void](Invoke-Tool $FFmpeg "-y -v error -progress pipe:1 $in -filter_complex `"${src}concat=n=$Clips,format=$($Enc.Pix)[v]`" -map [v] -fps_mode passthrough $($Enc.Args -f $Q) sample.mkv")
-    [void](Invoke-Tool $FFmpeg ("-v error -progress pipe:1 -i sample.mkv $in -filter_complex `"[0:v]format=yuv420p10le,settb=1/1000,setpts=N[a];" +
-            "${ref}concat=n=$Clips,format=yuv420p10le,settb=1/1000,setpts=N[b];" +
-            "[a][b]libvmaf=model=version=${model}:n_threads=$([Environment]::ProcessorCount):n_subsample=6:log_fmt=json:log_path=vmaf.json`" -f null -"))
+    # Te same znaczniki czasu po obu stronach porównania; $ms daje prawdziwe tempo, potrzebne do postępu.
+    $ms = [Math]::Max(1, [int](1000 / $Info.Fps))
+    & $OnTest 0 'koduję próbkę'
+    Invoke-FFmpeg "$in -filter_complex `"${src}concat=n=$Clips,format=$($Enc.Pix)[v]`" -map [v] -fps_mode passthrough $($Enc.Args -f $Q) sample.mkv" ($len * $Clips) {
+        param($x) & $OnTest ($x / 2) 'koduję próbkę'
+    }
+    & $OnTest 0.5 'porównuję z oryginałem'
+    Invoke-FFmpeg ("-i sample.mkv $in -filter_complex `"[0:v]format=yuv420p10le,settb=1/1000,setpts=N*$ms[a];" +
+            "${ref}concat=n=$Clips,format=yuv420p10le,settb=1/1000,setpts=N*$ms[b];" +
+            "[a][b]libvmaf=model=version=${model}:n_threads=$([Environment]::ProcessorCount):n_subsample=6:log_fmt=json:log_path=vmaf.json`" -f null -") ($len * $Clips) { param($x) & $OnTest (0.5 + $x / 2) 'porównuję z oryginałem' }
     $frames = @((Get-Content "$Work\vmaf.json" -Raw | ConvertFrom-Json).frames)
     $total = $frames[-1].frameNum + 1
     $worst = ($frames | Group-Object { [Math]::Floor($_.frameNum * $Clips / $total) } |
@@ -130,11 +145,15 @@ function Test-Quality([string]$Path, $Info, $Enc, [int]$Q) {
 
 # Mierzy kilka stopni kompresji i dla każdej docelowej jakości wybiera najmocniejszy, który ją trzyma.
 # Między pomiarami wartości są interpolowane, więc jedna analiza wystarcza na wszystkie opcje.
-function Find-Options([string]$Path, $Info, $Enc, [double[]]$Targets, [scriptblock]$OnTry) {
+function Find-Options([string]$Path, $Info, $Enc, [double[]]$Targets, [scriptblock]$OnScan = {}) {
     $goal = $Targets | Measure-Object -Minimum -Maximum
-    $pts = @(foreach ($q in 20, 24, 28) { if ($OnTry) { & $OnTry }; Test-Quality $Path $Info $Enc $q })
-    if ($pts[0].Vmaf -lt $goal.Maximum) { if ($OnTry) { & $OnTry }; $pts = @(Test-Quality $Path $Info $Enc 14) + $pts }
-    if ($pts[-1].Vmaf -ge $goal.Minimum) { if ($OnTry) { & $OnTry }; $pts += Test-Quality $Path $Info $Enc 32 }
+    # Zwykle wystarczą 3-4 próby z 5; pasek przeskakuje wtedy do przodu, nigdy do tyłu.
+    $step = @{ N = 0 }
+    $report = { param($part, $stage) & $OnScan (($step.N + $part) / 5) $stage }
+    $pts = @(foreach ($q in 20, 24, 28) { Test-Quality $Path $Info $Enc $q $report; $step.N++ })
+    if ($pts[0].Vmaf -lt $goal.Maximum) { $pts = @(Test-Quality $Path $Info $Enc 14 $report) + $pts }
+    $step.N++
+    if ($pts[-1].Vmaf -ge $goal.Minimum) { $pts += Test-Quality $Path $Info $Enc 32 $report }
     foreach ($target in $Targets) {
         $pick = $pts[0]
         for ($n = 1; $n -lt $pts.Count; $n++) {
@@ -159,7 +178,7 @@ function Show-Option($r) {
     $r['Q'] = $o.Q; $r['Estimate'] = [double]$o.Size; $r['After'] = [double]$pct
     $r['SizeText'] = '{0} → ok. {1} (−{2:N0}%)' -f (Format-Size $r['Size']), (Format-Size $o.Size), (100 - $pct)
     $gain = if ($pct -gt 85) { 'Nie warto konwertować' } elseif ($pct -gt 50) { 'Średni zysk' } else { 'Duży zysk' }
-    $r['State_'] = '{0} · jakość {1:N0}/100 (VMAF)' -f $gain, $o.Vmaf
+    $r['State_'] = '{0} · VMAF {1:N0} ze 100' -f $gain, $o.Vmaf
 }
 function Get-OutputPath([string]$Path) {
     Join-Path ([IO.Path]::GetDirectoryName($Path)) ([IO.Path]::GetFileNameWithoutExtension($Path) + ' - HEVC.mp4')
@@ -171,11 +190,8 @@ function Convert-Video([string]$Path, $Info, $Enc, [int]$Q, [scriptblock]$OnProg
     $part = "$out.part"
     $audio = if (@($Info.Audio | Where-Object { $_ -notin 'aac', 'ac3', 'eac3', 'mp3' }).Count) { '-c:a aac -b:a 320k' } else { '-c:a copy' }
     try {
-        [void](Invoke-Tool $FFmpeg ("-y -v error -progress pipe:1 -i `"$Path`" -map 0:V:0 -map 0:a? -vf format=$($Enc.Pix) $($Enc.Args -f $Q) " +
-                "-g $([int]($Info.Fps * 5)) -tag:v hvc1 $audio -write_tmcd 0 -movflags +faststart -f mp4 `"$part`"") {
-                param($line)
-                if ($line -match '^out_time_us=(\d+)') { & $OnProgress ([Math]::Min(1.0, [double]$Matches[1] / 1e6 / $Info.Seconds)) }
-            })
+        Invoke-FFmpeg ("-i `"$Path`" -map 0:V:0 -map 0:a? -vf format=$($Enc.Pix) $($Enc.Args -f $Q) " +
+                "-g $([int]($Info.Fps * 5)) -tag:v hvc1 $audio -write_tmcd 0 -movflags +faststart -f mp4 `"$part`"") $Info.Seconds { param($x) & $OnProgress $x }
         $new = Get-VideoInfo $part
         if ([Math]::Abs($new.Seconds - $Info.Seconds) -gt 1) { throw 'Wynik ma inną długość niż oryginał' }
         Move-Item -LiteralPath $part $out

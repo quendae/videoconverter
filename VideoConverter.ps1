@@ -47,7 +47,11 @@ $S = [hashtable]::Synchronized(@{
     <TextBlock Name="Status" DockPanel.Dock="Bottom" Foreground="#5B6472" Margin="0,10,0,0" TextWrapping="Wrap"/>
 
     <StackPanel Name="Waiting" DockPanel.Dock="Bottom" Margin="0,14,0,0" Visibility="Collapsed">
-      <TextBlock Name="WaitingText" FontWeight="SemiBold"/>
+      <DockPanel>
+        <TextBlock Name="WaitingPercent" DockPanel.Dock="Right" FontSize="20" FontWeight="SemiBold" Foreground="#1F57C3"/>
+        <TextBlock Name="WaitingText" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Bottom"/>
+      </DockPanel>
+      <ProgressBar Name="WaitingBar" Height="16" Margin="0,8,0,6" Foreground="#2F6FDE" Background="#D5DAE1" BorderThickness="0" AutomationProperties.Name="Postęp analizy"/>
       <TextBlock Text="Opcje konwersji pojawią się po zakończeniu analizy." Foreground="#5B6472" Margin="0,2,0,0"/>
     </StackPanel>
 
@@ -97,8 +101,11 @@ $S = [hashtable]::Synchronized(@{
             </DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
             <GridViewColumn Header="Ocena i postęp" Width="340"><GridViewColumn.CellTemplate><DataTemplate>
               <StackPanel Margin="0,6">
-                <TextBlock Text="{Binding [State_]}" TextWrapping="Wrap" ToolTip="{Binding [State_]}"/>
-                <ProgressBar Value="{Binding [Progress], Mode=OneWay}" Height="6" Margin="0,4,0,0" BorderThickness="0" Background="#E6E9EE" Foreground="#2F6FDE"/>
+                <DockPanel>
+                  <TextBlock Text="{Binding [Clock]}" DockPanel.Dock="Right" Foreground="#5B6472" Margin="8,0,0,0"/>
+                  <TextBlock Text="{Binding [State_]}" TextWrapping="Wrap" ToolTip="{Binding [State_]}"/>
+                </DockPanel>
+                <ProgressBar Value="{Binding [Progress], Mode=OneWay}" IsIndeterminate="{Binding [Busy], Mode=OneWay}" Height="10" Margin="0,4,0,0" BorderThickness="0" Background="#E6E9EE" Foreground="#2F6FDE"/>
               </StackPanel>
             </DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
           </GridView>
@@ -137,13 +144,14 @@ $worker = {
     }
 
     function Start-Scan($r) {
-        $r['State'] = 'scanning'
-        $enc = $S.Enc; $try = @{ N = 0 }
+        $r['Started'] = [DateTime]::Now; $r['Busy'] = $true; $r['State'] = 'scanning'
+        $enc = $S.Enc
         $r['Options'] = @(Find-Options $r['Path'] $r['VideoInfo'] $enc $S.Targets {
-                $try.N++
+                param($share, $stage)
                 [void][VC.Native]::SetThreadExecutionState(1)
-                $r['State_'] = "Analizuję jakość na próbkach: $($try.N) z maks. 5"
-                $r['Progress'] = [double](20 * ($try.N - 1))
+                $r['Progress'] = [double](100 * $share)
+                $r['Busy'] = $share -eq 0
+                $r['State_'] = 'Analiza {0:N0}% · {1}' -f (100 * $share), $stage
             })
         $r['EncUsed'] = $enc; $r['Progress'] = [double]0
         Show-Option $r
@@ -152,12 +160,12 @@ $worker = {
     }
 
     function Start-Convert($r) {
-        $r['State'] = 'converting'; $r['CanSelect'] = $false
+        $r['Started'] = [DateTime]::Now; $r['Busy'] = $true; $r['State_'] = 'Konwertuję...'; $r['State'] = 'converting'; $r['CanSelect'] = $false
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $new = Convert-Video $r['Path'] $r['VideoInfo'] $r['EncUsed'] $r['Q'] {
             param($f)
             [void][VC.Native]::SetThreadExecutionState(1)
-            $r['Progress'] = [double](100 * $f)
+            $r['Progress'] = [double](100 * $f); $r['Busy'] = $false
             $r['State_'] = if ($f -ge 0.999) { 'Kończę zapis pliku...' }
             elseif ($f -gt 0.002) {
                 $left = [TimeSpan]::FromSeconds($clock.Elapsed.TotalSeconds * (1 - $f) / $f)
@@ -195,7 +203,7 @@ $worker = {
             else { Start-Scan $r }
         }
         catch {
-            $r['Progress'] = [double]0
+            $r['Progress'] = [double]0; $r['Busy'] = $false
             if ($S.Stop) {
                 $S.Stop = $false
                 $r['CanSelect'] = $true
@@ -223,7 +231,7 @@ function Add-Files([string[]]$Paths) {
         if (-not (Test-Path -LiteralPath $p) -or [IO.Path]::GetExtension($p) -notin $Extensions -or ($S.Rows | Where-Object { $_['Path'] -eq $p })) { continue }
         $r = New-Object VC.Row
         $r['Path'] = $p; $r['Name'] = [IO.Path]::GetFileName($p); $r['State_'] = 'Czeka na analizę'; $r['CanSelect'] = $true
-        $r['Selected'] = $false; $r['After'] = [double]0; $r['Progress'] = [double]0; $r['State'] = 'new'
+        $r['Selected'] = $false; $r['After'] = [double]0; $r['Progress'] = [double]0; $r['Busy'] = $false; $r['State'] = 'new'
         $S.Rows.Add($r)
     }
     Update-View
@@ -234,6 +242,10 @@ function Update-View {
     $todo = @($rows | Where-Object { $_['State'] -in 'new', 'scanning' })
     # Podczas konwersji zostajemy w kroku 3, nawet gdy ręcznie zaznaczony mały plik jest jeszcze analizowany.
     $step = if (-not $rows.Count) { 1 } elseif ($todo.Count -and -not $S.Convert) { 2 } else { 3 }
+    # Licznik tyka z okna, więc widać, że program pracuje, także gdy ffmpeg dopiero wczytuje plik.
+    foreach ($r in $rows) {
+        $r['Clock'] = if ($r['State'] -in 'scanning', 'converting') { ([DateTime]::Now - $r['Started']).ToString('h\:mm\:ss') } else { '' }
+    }
     $show = { param($on) if ($on) { 'Visible' } else { 'Collapsed' } }
     $ui.Drop.Visibility = & $show ($step -eq 1)
     $ui.List.Visibility = & $show ($step -gt 1)
@@ -247,13 +259,22 @@ function Update-View {
     }
 
     if ($S.Fatal) { $ui.Status.Text = "Błąd: $($S.Fatal)"; $ui.Status.Foreground = 'Firebrick'; $ui.Go.IsEnabled = $false; return }
-    if (-not $S.Enc) { $ui.Status.Text = $S.Status; $ui.WaitingText.Text = 'Przygotowuję program...'; return }
+    if (-not $S.Enc) { $ui.Status.Text = $S.Status; $ui.WaitingText.Text = $S.Status; $ui.WaitingBar.IsIndeterminate = $true; return }
+    $ui.WaitingBar.IsIndeterminate = $false
     if (-not $ui.Encoder.Items.Count) {
         $S.Encoders | ForEach-Object { [void]$ui.Encoder.Items.Add($_.Name) }
         $ui.Encoder.SelectedIndex = 0
     }
     $ui.Status.Text = "$($S.Version)$(if ($S.Note) { " ($($S.Note))" }) · nowy plik nazwa - HEVC.mp4 powstaje obok oryginału"
-    $ui.WaitingText.Text = "Analiza: gotowe $($rows.Count - $todo.Count) z $($rows.Count)"
+    if ($step -eq 2) {
+        # Pominięte pliki nie są pracą, więc nie zawyżają procentu.
+        $ready = @($rows | Where-Object { $_['State'] -eq 'ready' }).Count
+        $all = $ready + $todo.Count
+        $share = (100 * $ready + ($todo | ForEach-Object { $_['Progress'] } | Measure-Object -Sum).Sum) / $all
+        $ui.WaitingBar.Value = $share
+        $ui.WaitingPercent.Text = '{0:N0}%' -f $share
+        $ui.WaitingText.Text = "Analizuję film $($ready + 1) z $all"
+    }
     if ($step -ne 3) { return }
 
     $picked = @($rows | Where-Object { $_['Selected'] })
@@ -267,7 +288,7 @@ function Update-View {
             $then = ($known | ForEach-Object { ($_['Options'] | Where-Object Target -eq $t).Size } | Measure-Object -Sum).Sum
             $line = 'ok. {0} (−{1:N0}%)' -f (Format-Size $then), (100 - 100 * $then / $now)
         }
-        $ui["Q$t"].Content = "$($Labels[$t]) · jakość $t/100`n$line"
+        $ui["Q$t"].Content = "$($Labels[$t]) · VMAF min. $t`n$line"
     }
     # Podsumowanie: zaznaczone i już gotowe w tej sesji.
     $count = @($known) + @($rows | Where-Object { $_['State'] -eq 'done' -and $_['Options'] })
